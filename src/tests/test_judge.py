@@ -4,7 +4,17 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from scripts.label_check import agreement, cohen_kappa, read_human_labels, verdicts
+from scripts.label_check import (
+    JUDGE,
+    NLI,
+    agreement,
+    cohen_kappa,
+    disputed_answers,
+    disputed_outcome,
+    read_human_labels,
+    sample_disputed,
+    verdicts,
+)
 from src.signals.judge import (
     OPTION_ORDERS,
     TASKS,
@@ -104,3 +114,34 @@ def test_human_labels_accept_short_forms_and_reject_typos(tmp_path):
     sheet.assign(human_label="maybe").to_csv(path, index=False, encoding="utf-8-sig")
     with pytest.raises(ValueError, match="human_label"):
         read_human_labels(path)
+
+
+def test_disputed_answers_are_supported_by_exactly_one_labeller():
+    uids = ["both", "nli", "judge", "neither", "declined"]
+    nli = pd.Series(["supported", "supported", "hallucinated", "hallucinated", "supported"], index=uids)
+    judge = pd.Series(["supported", "hallucinated", "supported", "no_answer", "no_answer"], index=uids)
+    disputed = disputed_answers(nli, judge).set_index("uid")["supported_by"]
+    assert disputed.to_dict() == {"nli": NLI, "judge": JUDGE, "declined": NLI}
+
+
+def test_disputed_sample_is_balanced_and_skips_the_first_sheet():
+    uids = [f"{side}-{subset}-{i}" for side in "nj" for subset in ("qa", "dialogue") for i in range(20)]
+    disputed = pd.DataFrame({"uid": uids, "supported_by": [NLI if u[0] == "n" else JUDGE for u in uids]})
+    subsets = pd.Series([u.split("-")[1] for u in uids], index=uids)
+    exclude = {"n-qa-0", "j-dialogue-3"}
+    sample = sample_disputed(disputed, subsets, exclude, per_side=10)
+    assert len(sample) == len(set(sample)) == 20
+    assert not exclude & set(sample)
+    assert pd.Series([u.rsplit("-", 1)[0] for u in sample]).value_counts().to_dict() == {
+        "n-qa": 5, "n-dialogue": 5, "j-qa": 5, "j-dialogue": 5}
+
+
+def test_disputed_outcome_counts_who_humans_side_with():
+    disputed = pd.DataFrame({"uid": ["a", "b", "c"], "supported_by": [NLI, NLI, JUDGE]})
+    human = pd.DataFrame({"uid": ["a", "b", "c"], "subset": ["qa"] * 3,
+                          "human": ["hallucinated", "supported", "supported"]})
+    table = disputed_outcome(human, disputed)
+    overall = table[table["subset"] == "all"].set_index("only_supported_by")
+    assert overall.loc[NLI, "confirmed"] == pytest.approx(0.5)
+    assert overall.loc[NLI, "human_hallucinated"] == 1
+    assert overall.loc[JUDGE, "confirmed"] == pytest.approx(1.0)
