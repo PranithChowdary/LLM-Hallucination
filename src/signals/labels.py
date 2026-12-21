@@ -139,9 +139,10 @@ def label_grounded_task(nli: NLIModel, context: str, answer: str) -> dict:
     premises = [w for w in windows for _ in sentences]
     hypotheses = sentences * len(windows)
     probs = nli.probs(premises, hypotheses)[:, 2]
+    unsupported = np.nan  # an answer with no sentences makes no claims
     if sentences:
         probs = probs.reshape(len(windows), len(sentences)).max(axis=0)
-    unsupported = float((probs < ENTAIL_THRESHOLD).mean())
+        unsupported = float((probs < ENTAIL_THRESHOLD).mean())
     return {
         "correct_score": np.nan,
         "incorrect_score": np.nan,
