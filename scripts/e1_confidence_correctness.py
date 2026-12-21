@@ -6,7 +6,7 @@ the model sounds sure, it is wrong, and SelfCheck-NLI never sees the answer.
 
 Confidence is the answering model's own: an answer is confident when its mean
 token log-probability is above the median of the calibrate rows. Correctness
-is the provisional label. Certified means stage 1 of the cascade accepts the
+is the automatic label. Certified means stage 1 of the cascade accepts the
 answer; "accepted by B8 alone" uses B8's own threshold for the same recall.
 
 Needs results/cascade/ from scripts/run_cascade_d1_d3.py.
@@ -26,6 +26,7 @@ sys.path.insert(0, str(ROOT))
 
 from scripts.e2_disagreements import answer_text  # noqa: E402
 from src.eval import plots  # noqa: E402
+from src.signals.common import label_note  # noqa: E402
 
 
 CASCADE = ROOT / "results" / "cascade"
@@ -131,7 +132,7 @@ def main():
         *sections,
         "Every certified confident hallucination is listed with its text in "
         "`e1_confident_hallucinations_certified.csv`.",
-        "Labels are provisional NLI labels, so some of these cases may be labelling errors.",
+        f"{label_note()} Some of these cases may be labelling errors.",
     ]) + "\n", encoding="utf-8")
     print("\n\n".join(sections))
     print(f"[SUCCESS] E1 written to {OUT}")

@@ -412,3 +412,14 @@ def load_labels(path: Path = LABELS_PATH) -> pd.DataFrame | None:
     labels = pd.read_parquet(path)
     labels["uid"] = labels["uid"].astype(str)
     return labels[["uid", "hallucinated"]]
+
+
+def label_method(path: Path = LABELS_PATH) -> str:
+    """Which labeller produced the current labels."""
+    return ", ".join(sorted(pd.read_parquet(path, columns=["label_method"])["label_method"].unique()))
+
+
+def label_note(path: Path = LABELS_PATH) -> str:
+    """The caveat every report prints about the labels it used."""
+    return (f"Labels are automatic (`{label_method(path)}`), not verified ground truth. "
+            "`results/labels/label_check.md` compares them with hand labels, once that check is done.")

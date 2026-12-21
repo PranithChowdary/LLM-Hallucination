@@ -27,7 +27,7 @@ Outputs in results/cascade/:
     calibration_scores.parquet   seed-42 calibrate rows (D6 needs them)
     report.json, D1_D3_report.md
 
-Labels are provisional, so these numbers test the method, not the paper.
+Results depend on the current labels (src/signals/labels.py or judge.py).
 
 Run from the repository root:
     python scripts/run_cascade_d1_d3.py
@@ -61,7 +61,7 @@ from src.calibration.splits import make_splits  # noqa: E402
 from src.cascade.costs import SAMPLES_PER_CALL, routing_cost  # noqa: E402
 from src.cascade.router import CascadeRouter, Route  # noqa: E402
 from src.eval.coverage import summarize_trials  # noqa: E402
-from src.signals.common import DATA_DIR, git_commit_sha  # noqa: E402
+from src.signals.common import DATA_DIR, git_commit_sha, label_method, label_note  # noqa: E402
 
 
 STAGE1, STAGE2 = "b8_gradient_boosting", "selfcheck_nli"
@@ -294,7 +294,7 @@ def write_report(path: Path, table: pd.DataFrame, sweep: pd.DataFrame, subsets: 
         "draws is at least the target. It is not a guarantee for each split or each subset.\n"
         "- Generations are the main cost unit. GPU seconds are averages from this project's own "
         "batched runs, not measured per answer, and do not include the main answer.\n"
-        "- Labels are provisional NLI labels, not verified ground truth.\n"
+        f"- {label_note()}\n"
         "- Everything is on the calibration split. The test split has no generated answers yet.",
     ]) + "\n", encoding="utf-8")
 
@@ -341,7 +341,7 @@ def main():
         "stage1_share": STAGE1_SHARE,
         "samples_per_stage2_call": SAMPLES_PER_CALL,
         "git_commit_sha": git_commit_sha(),
-        "labels": "provisional",
+        "labels": label_method(),
         "split": split_info,
         "targets": [{
             "target_recall": target,

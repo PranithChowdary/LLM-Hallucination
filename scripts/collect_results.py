@@ -41,6 +41,7 @@ from src.signals.common import (  # noqa: E402
     MAIN_ANSWERS_PATH,
     PROJECT_ROOT,
     git_commit_sha,
+    label_note,
 )
 
 
@@ -501,7 +502,7 @@ def write_readme(out: Path, tables: dict, detectors: pd.DataFrame, checks: list,
         f"Code commit: `{git_commit_sha()[:7]}`. Scope: the calibration split only. "
         "The test split has no generated answers yet.",
         "## Read this before quoting a number",
-        "- Labels are provisional NLI labels, not verified ground truth. Every detector number below "
+        f"- {label_note()} Every detector number below "
         "inherits their errors.\n"
         "- These are exploratory results on the calibration split, not held-out test performance.\n"
         "- AUROC below 0.5 means the score points the wrong way for that label.\n"

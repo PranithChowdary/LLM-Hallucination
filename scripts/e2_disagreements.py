@@ -27,7 +27,12 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.signals.common import CALIBRATION_PATH, MAIN_ANSWERS_PATH, question_text  # noqa: E402
+from src.signals.common import (  # noqa: E402
+    CALIBRATION_PATH,
+    MAIN_ANSWERS_PATH,
+    label_note,
+    question_text,
+)
 
 
 CASCADE = ROOT / "results" / "cascade"
@@ -106,7 +111,7 @@ def main():
         "Counts per subset are in `e2_summary.csv`.",
         f"**Manual review: {reviewed:,} of {len(cases):,} read.** The cases are in "
         f"`{REVIEW.name}`.",
-        "Labels are provisional NLI labels, so a disagreement can also be a labelling error.",
+        f"{label_note()} A disagreement can also be a labelling error.",
     ]) + "\n", encoding="utf-8")
 
     print(totals.round(3).to_string(index=False))

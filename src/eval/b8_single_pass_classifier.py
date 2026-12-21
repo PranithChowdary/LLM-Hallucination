@@ -368,7 +368,9 @@ def main():
         "train_validation_group_overlap": int(len(overlap)),
         "feature_count": int(len(feature_columns)),
         "features": feature_columns,
-        "label_method": "provisional-nli-v2",
+        "label_method": pd.read_parquet(
+            LABELS_PATH, columns=["label_method"]
+        )["label_method"].iloc[0],
         "labels_are_verified_ground_truth": False,
         "held_out_test_used": False,
         "baseline_threshold_metrics_reported": False,

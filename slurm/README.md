@@ -196,3 +196,19 @@ Full run:
 ```bash
 sbatch slurm/d_e_block.sh
 ```
+
+## Better labels (LLM judge)
+
+The judge (`src/signals/judge.py`) replaces the NLI labels only after a check by hand.
+
+1. On the login node, download the judge: `python scripts/download_signal_models.py`
+2. Write the sheet to label by hand: `python scripts/label_check.py sheet`, then fill in
+   `human_label` in `results/labels/human_check.csv`.
+3. Judge every answer: `sbatch slurm/judge.sh`
+4. Compare: `python scripts/label_check.py score`, then read `results/labels/label_check.md`.
+5. Switch over: `python scripts/label_check.py install`
+6. Redo everything that depends on the labels:
+
+```bash
+b3=$(sbatch --parsable slurm/b3.sh) && sbatch --dependency=afterok:$b3 --kill-on-invalid-dep=yes slurm/relabel_rerun.sh
+```

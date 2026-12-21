@@ -23,6 +23,7 @@ MODELS = {
     "deberta-v3-large-mnli": "potsawee/deberta-v3-large-mnli",   # B3 SelfCheck-NLI
     "deberta-v2-xlarge-mnli": "microsoft/deberta-v2-xlarge-mnli",  # B4 clustering, labels
     "roberta-large": "FacebookAI/roberta-large",                 # B3 SelfCheck-BERTScore
+    "phi-4": "microsoft/phi-4",                                  # label judge (29 GB)
 }
 
 NON_TORCH = ["*.h5", "*.msgpack", "*.ot", "*.onnx", "onnx/*", "tf_model*", "flax_model*", "rust_model*", "coreml/*"]

@@ -25,7 +25,7 @@ Outputs, each folder with config.json:
     data/c7/trials.parquet, summary.csv, figures/
     data/c8/summary.csv, figures/
 
-Labels are provisional, so these numbers test the pipeline, not the paper.
+Results depend on the current labels (src/signals/labels.py or judge.py).
 
 Run from the repository root:
     python scripts/run_calibration.py
@@ -58,6 +58,7 @@ from src.signals.common import (  # noqa: E402
     DATA_DIR,
     LABELS_PATH,
     git_commit_sha,
+    label_method,
 )
 
 
@@ -307,7 +308,7 @@ def figure_c8(summary: pd.DataFrame, scores: list[str], out: Path, target: float
 def write_config(directory: Path, **extra):
     directory.mkdir(parents=True, exist_ok=True)
     config = {"targets": list(TARGETS), "fractions": list(FRACTIONS), "seed": SEED,
-              "git_commit_sha": git_commit_sha(), "labels": "provisional", **extra}
+              "git_commit_sha": git_commit_sha(), "labels": label_method(), **extra}
     (directory / "config.json").write_text(json.dumps(config, indent=2, default=str))
 
 

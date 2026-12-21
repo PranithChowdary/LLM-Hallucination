@@ -29,6 +29,7 @@ sys.path.insert(0, str(ROOT))
 
 from src.eval import plots  # noqa: E402
 from src.eval.metrics import expected_calibration_error  # noqa: E402
+from src.signals.common import label_method, label_note  # noqa: E402
 
 
 CASCADE = ROOT / "results" / "cascade"
@@ -93,7 +94,7 @@ def main():
     figure(bins, OUT / "d6_reliability.png")
     (OUT / "d6_config.json").write_text(json.dumps({
         "n_calibrate": len(calibrate), "n_eval": len(evaluate), "bins": N_BINS,
-        "map": "isotonic, fitted on calibrate", "labels": "provisional",
+        "map": "isotonic, fitted on calibrate", "labels": label_method(),
     }, indent=2), encoding="utf-8")
 
     lines = ["| Score | ECE | Brier |", "|---|--:|--:|"]
@@ -105,7 +106,7 @@ def main():
         "\n".join(lines),
         "The last row predicts the average hallucination rate for every answer. A score is only "
         "informative if its Brier score is clearly below that row, however small its ECE is.",
-        "Labels are provisional NLI labels, so this is calibration against those labels.",
+        f"{label_note()} This is calibration against those labels.",
     ]) + "\n", encoding="utf-8")
 
     print(metrics.round(4).to_string(index=False))

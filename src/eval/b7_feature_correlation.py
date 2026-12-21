@@ -127,6 +127,10 @@ target_corr.rename("correlation_with_provisional_label").to_csv(
 )
 
 # 8. Write a summary report
+label_method = pd.read_parquet(
+    ROOT / "processed/generation_labels.parquet", columns=["label_method"]
+)["label_method"].iloc[0]
+
 with open(OUT / "report.txt", "w", encoding="utf-8") as f:
     f.write("B7 FEATURE CORRELATION ANALYSIS\n")
     f.write("=" * 40 + "\n")
@@ -134,7 +138,7 @@ with open(OUT / "report.txt", "w", encoding="utf-8") as f:
     f.write(f"Numeric features: {len(cols)}\n")
     f.write("Correlation method: Pearson\n")
     f.write("High-correlation threshold: absolute r >= 0.80\n")
-    f.write("Labels: provisional-nli-v2; not verified ground truth\n\n")
+    f.write(f"Labels: {label_method}; not verified ground truth\n\n")
 
     f.write("HIGHLY CORRELATED FEATURE PAIRS\n")
     f.write("-" * 40 + "\n")
