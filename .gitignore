@@ -50,6 +50,7 @@ data/pre_regen/
 data/c6/trials.parquet
 data/c7/trials.parquet
 data/c_test/
+data/d_test/
 *.pt
 *.npz
 *.tmp

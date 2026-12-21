@@ -178,3 +178,21 @@ Full run, after B3:
 ```bash
 b3=$(sbatch --parsable slurm/b3.sh) && sbatch --dependency=afterok:$b3 --kill-on-invalid-dep=yes slurm/c_block.sh
 ```
+
+## Blocks D and E (D1 to D6, E1, E2)
+
+`slurm/d_e_block.sh` runs the tests, the cascade over 200 splits, then D4 to D6,
+E1 and E2. It uses the CPU only and reads saved scores, so nothing is generated.
+It needs `data/b3/selfcheck_scores.parquet`.
+
+Quick check on 4 splits (writes to `data/d_test/`, which git ignores):
+
+```bash
+sbatch --export=ALL,LIMIT=1 slurm/d_e_block.sh
+```
+
+Full run:
+
+```bash
+sbatch slurm/d_e_block.sh
+```

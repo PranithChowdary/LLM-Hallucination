@@ -6,6 +6,7 @@ from src.eval import plots
 from src.eval.metrics import (
     aurac,
     evaluate_scores,
+    expected_calibration_error,
     pareto_frontier,
     recall_threshold,
     rejection_accuracy_curve,
@@ -51,6 +52,23 @@ def test_pareto_frontier_excludes_dominated_points():
     costs = np.array([0, 10, 20, 15])
     recalls = np.array([0.8, 0.85, 0.85, 0.7])
     assert pareto_frontier(costs, recalls).tolist() == [True, True, False, False]
+
+
+# ---------------------------------------------------------------------------
+# Calibration
+# ---------------------------------------------------------------------------
+
+def test_expected_calibration_error_weights_bins_by_size():
+    labels = np.array([0, 0, 0, 1, 1])
+    probabilities = np.array([0.05, 0.05, 0.05, 1.0, 0.95])
+    ece, bins = expected_calibration_error(labels, probabilities)
+    assert bins["n"].tolist() == [3, 2]
+    assert ece == pytest.approx((3 * 0.05 + 2 * 0.025) / 5)
+
+
+def test_expected_calibration_error_rejects_raw_scores():
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        expected_calibration_error(np.array([0, 1]), np.array([0.2, 1.7]))
 
 
 # ---------------------------------------------------------------------------

@@ -1,2 +1,0 @@
-n_evaluation_answers,b8_classifier_evaluations,stage2_selfcheck_calls,stage2_escalation_rate,extra_samples_per_selfcheck_call,always_on_selfcheck_extra_generations,cascade_extra_generations,extra_generations_saved,extra_generation_reduction_fraction,note
-6366,6366,700,0.10995915802701854,15,95490,10500,84990,0.8900408419729815,Counts incremental LLM sample generations only. It does not claim wall-clock or monetary savings; those require measured runtime/hardware or a stated price per token.

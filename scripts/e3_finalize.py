@@ -4,7 +4,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 
 # Create output directory
-os.makedirs("results/e3", exist_ok=True)
+os.makedirs("results/E3", exist_ok=True)
 
 # Load detector comparison data
 df = pd.read_csv("results/tables/detector_comparison.csv")
@@ -18,7 +18,7 @@ df = df[df["subset"].isin(domains)].copy()
 
 # Save detailed long-format results
 df[["block", "detector", "subset", "n", "auroc"]].to_csv(
-    "results/e3/e3_domain_auroc.csv", index=False
+    "results/E3/e3_domain_auroc.csv", index=False
 )
 
 # Convert long format into wide format for visualization
@@ -32,7 +32,7 @@ pivot = df.pivot_table(
 pivot = pivot.reindex(columns=domains)
 
 # Save wide-format comparison
-pivot.to_csv("results/e3/e3_domain_auroc_wide.csv")
+pivot.to_csv("results/E3/e3_domain_auroc_wide.csv")
 
 # Create heatmap
 fig, ax = plt.subplots(
@@ -72,16 +72,16 @@ fig.colorbar(im, ax=ax, label="AUROC")
 plt.tight_layout()
 
 plt.savefig(
-    "results/e3/e3_domain_comparison.png",
+    "results/E3/e3_domain_comparison.png",
     dpi=300,
     bbox_inches="tight"
 )
 plt.close()
 
 print("\nE3 outputs generated successfully!")
-print("Detailed CSV: results/e3/e3_domain_auroc.csv")
-print("Wide CSV: results/e3/e3_domain_auroc_wide.csv")
-print("Heatmap: results/e3/e3_domain_comparison.png")
+print("Detailed CSV: results/E3/e3_domain_auroc.csv")
+print("Wide CSV: results/E3/e3_domain_auroc_wide.csv")
+print("Heatmap: results/E3/e3_domain_comparison.png")
 print("Total detector rows:", len(df))
 print("\nDomain-wise AUROC preview:")
 print(pivot.round(3).to_string())

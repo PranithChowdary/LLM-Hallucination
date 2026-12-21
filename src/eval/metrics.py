@@ -102,6 +102,29 @@ def pareto_frontier(costs: np.ndarray, recalls: np.ndarray) -> np.ndarray:
     return frontier
 
 
+def expected_calibration_error(
+    labels: np.ndarray, probabilities: np.ndarray, n_bins: int = 10
+) -> tuple[float, pd.DataFrame]:
+    """
+    ECE over equal-width bins, and the bins behind it.
+
+    Weighted mean gap between the predicted probability and the observed
+    hallucination rate. Empty bins are left out.
+    """
+    labels = np.asarray(labels, dtype=float)
+    probabilities = np.asarray(probabilities, dtype=float)
+    if not ((probabilities >= 0) & (probabilities <= 1)).all():
+        raise ValueError("probabilities must be between 0 and 1")
+
+    which = np.minimum((probabilities * n_bins).astype(int), n_bins - 1)
+    frame = pd.DataFrame({"bin": which, "p": probabilities, "y": labels})
+    bins = frame.groupby("bin").agg(
+        n=("y", "size"), mean_predicted=("p", "mean"), observed=("y", "mean")
+    ).reset_index()
+    gap = (bins["mean_predicted"] - bins["observed"]).abs()
+    return float((gap * bins["n"]).sum() / len(frame)), bins
+
+
 def aurac(scores: np.ndarray, labels: np.ndarray) -> float:
     """Area under the rejection-accuracy curve (higher is better)."""
     retained, acc = rejection_accuracy_curve(scores, labels)

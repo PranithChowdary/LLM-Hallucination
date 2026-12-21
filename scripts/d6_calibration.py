@@ -1,167 +1,115 @@
-#!/usr/bin/env python
-"""D6: B8 probability calibration diagnostics.
+"""
+D6: are the detector scores usable as probabilities?
 
-Important: the current cascade per-answer artifact contains evaluation rows and
-hard routing decisions, but not a calibrated final-cascade probability. This
-script therefore evaluates the B8 Gradient Boosting probability output on its
-saved B8 validation set. It does NOT claim cascade-level calibration.
+A detector score is not a probability, so each score gets an isotonic map
+from score to hallucination probability. The map is fitted on the calibrate
+part and measured on the eval part, for the cascade and for each detector.
+B8's own output is shown unmapped as well: it was trained with balanced
+class weights, so it is expected to be off.
+
+ECE alone can mislead: predicting the average hallucination rate for every
+answer has an ECE near 0 and is useless. The Brier score is reported next to
+that constant prediction for this reason.
+
+Needs results/cascade/ from scripts/run_cascade_d1_d3.py.
+Outputs: results/d6/
 """
 
-from pathlib import Path
-import json
+from __future__ import annotations
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
+import json
+import sys
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
-from sklearn.metrics import brier_score_loss, log_loss
-from sklearn.calibration import calibration_curve
 
 ROOT = Path(__file__).resolve().parents[1]
-INPUT = ROOT / "data" / "b8" / "validation_predictions.parquet"
+sys.path.insert(0, str(ROOT))
+
+from src.eval import plots  # noqa: E402
+from src.eval.metrics import expected_calibration_error  # noqa: E402
+
+
+CASCADE = ROOT / "results" / "cascade"
 OUT = ROOT / "results" / "d6"
 N_BINS = 10
 
+SCORES = {
+    "Cascade": "cascade_score",
+    "B8": "b8_gradient_boosting",
+    "SelfCheck-NLI": "selfcheck_nli",
+}
+RAW = "B8, unmapped"
 
-def expected_calibration_error(y_true, prob, n_bins=10):
-    edges = np.linspace(0.0, 1.0, n_bins + 1)
-    ece = 0.0
-    rows = []
-    for i in range(n_bins):
-        # Include p=1.0 in the final bin.
-        if i == n_bins - 1:
-            mask = (prob >= edges[i]) & (prob <= edges[i + 1])
-        else:
-            mask = (prob >= edges[i]) & (prob < edges[i + 1])
-        count = int(mask.sum())
-        if count == 0:
-            continue
-        mean_conf = float(prob[mask].mean())
-        observed = float(y_true[mask].mean())
-        ece += (count / len(y_true)) * abs(mean_conf - observed)
-        rows.append({
-            "bin": i + 1,
-            "lower": float(edges[i]),
-            "upper": float(edges[i + 1]),
-            "count": count,
-            "mean_predicted_probability": mean_conf,
-            "observed_positive_fraction": observed,
-            "absolute_gap": abs(mean_conf - observed),
-        })
-    return float(ece), pd.DataFrame(rows)
+
+def probabilities(calibrate: pd.DataFrame, evaluate: pd.DataFrame) -> dict[str, np.ndarray]:
+    from sklearn.isotonic import IsotonicRegression
+
+    out = {}
+    for name, column in SCORES.items():
+        mapping = IsotonicRegression(y_min=0, y_max=1, out_of_bounds="clip")
+        mapping.fit(calibrate[column], calibrate["hallucinated"])
+        out[name] = mapping.predict(evaluate[column])
+    out[RAW] = evaluate["b8_gradient_boosting"].to_numpy(dtype=float)
+    return out
+
+
+def figure(bins: pd.DataFrame, path: Path):
+    plt = plots.setup(headless=True)
+    fig, ax = plt.subplots(figsize=(6.2, 5.4))
+    ax.plot([0, 1], [0, 1], ls="--", lw=1, color=plots.NEUTRAL, label="perfect")
+    for color, (name, rows) in zip(plots.PALETTE, bins.groupby("score", sort=False)):
+        ax.plot(rows["mean_predicted"], rows["observed"], marker="o", color=color, label=name)
+    ax.set(xlabel="Predicted hallucination probability", ylabel="Observed hallucination rate",
+           title="D6: reliability on eval", xlim=(0, 1), ylim=(0, 1))
+    ax.legend(loc="best")
+    fig.tight_layout()
+    plots.save(fig, path)
+    plt.close(fig)
 
 
 def main():
-    if not INPUT.exists():
-        raise FileNotFoundError(f"Missing input: {INPUT}")
+    calibrate = pd.read_parquet(CASCADE / "calibration_scores.parquet")
+    evaluate = pd.read_parquet(CASCADE / "per_answer.parquet")
+    if set(calibrate["uid"]) & set(evaluate["uid"]):
+        raise ValueError("Calibrate and eval rows overlap.")
     OUT.mkdir(parents=True, exist_ok=True)
 
-    df = pd.read_parquet(INPUT)
-    required = {"y_true", "gradient_boosting_probability"}
-    missing = required - set(df.columns)
-    if missing:
-        raise ValueError(f"Missing columns in {INPUT}: {sorted(missing)}")
+    y = evaluate["hallucinated"].to_numpy(dtype=int)
+    constant = float(calibrate["hallucinated"].mean())
+    rows, bins = [], []
+    for name, p in probabilities(calibrate, evaluate).items():
+        ece, table = expected_calibration_error(y, p, N_BINS)
+        rows.append({"score": name, "ece": ece, "brier": float(np.mean((p - y) ** 2))})
+        bins.append(table.assign(score=name))
+    rows.append({"score": f"Constant {constant:.3f}",
+                 "ece": abs(constant - float(y.mean())),
+                 "brier": float(np.mean((constant - y) ** 2))})
+    metrics, bins = pd.DataFrame(rows), pd.concat(bins, ignore_index=True)
 
-    df = df[["y_true", "gradient_boosting_probability"]].copy()
-    df["y_true"] = pd.to_numeric(df["y_true"], errors="coerce")
-    df["probability"] = pd.to_numeric(
-        df["gradient_boosting_probability"], errors="coerce"
-    )
-    df = df.dropna(subset=["y_true", "probability"])
-    df = df[df["y_true"].isin([0, 1])]
-    df = df[np.isfinite(df["probability"])]
-    if df.empty:
-        raise ValueError("No valid labelled predictions found.")
-    if not df["probability"].between(0, 1).all():
-        raise ValueError(
-            "Gradient Boosting scores are outside [0,1]; cannot treat them as probabilities."
-        )
-
-    y = df["y_true"].astype(int).to_numpy()
-    p = df["probability"].astype(float).to_numpy()
-    ece, bins = expected_calibration_error(y, p, N_BINS)
-    brier = float(brier_score_loss(y, p))
-    clipped = np.clip(p, 1e-15, 1 - 1e-15)
-    ll = float(log_loss(y, clipped, labels=[0, 1]))
-
-    # sklearn reliability curve for a standard plot.
-    frac_pos, mean_pred = calibration_curve(
-        y, p, n_bins=N_BINS, strategy="uniform"
-    )
-    fig, ax = plt.subplots(figsize=(7, 6))
-    ax.plot([0, 1], [0, 1], linestyle="--", label="Perfect calibration")
-    ax.plot(mean_pred, frac_pos, marker="o", label="B8 Gradient Boosting")
-    ax.set(
-        xlabel="Mean predicted probability",
-        ylabel="Observed hallucination fraction",
-        title="D6: B8 validation-set reliability diagram",
-        xlim=(0, 1),
-        ylim=(0, 1),
-    )
-    ax.grid(alpha=0.25)
-    ax.legend()
-    fig.tight_layout()
-    fig.savefig(OUT / "d6_b8_reliability.png", dpi=160)
-    plt.close(fig)
-
+    metrics.to_csv(OUT / "d6_metrics.csv", index=False)
     bins.to_csv(OUT / "d6_reliability_bins.csv", index=False)
-    metrics = {
-        "experiment": "D6 B8 probability calibration diagnostic",
-        "evaluated_component": "B8 Gradient Boosting only",
-        "n": int(len(y)),
-        "positive_fraction": float(y.mean()),
-        "ece_10_bins": ece,
-        "brier_score": brier,
-        "log_loss": ll,
-        "n_bins": N_BINS,
-        "label_method": "provisional NLI-derived labels",
-        "is_final_cascade_calibration": False,
-        "limitation": (
-            "The available per_answer cascade artifact contains hard decisions "
-            "and raw detector scores, not a held-out calibrated final-cascade "
-            "probability. This result must not be reported as final-cascade ECE."
-        ),
-    }
-    (OUT / "d6_metrics.json").write_text(
-        json.dumps(metrics, indent=2), encoding="utf-8"
-    )
+    figure(bins, OUT / "d6_reliability.png")
+    (OUT / "d6_config.json").write_text(json.dumps({
+        "n_calibrate": len(calibrate), "n_eval": len(evaluate), "bins": N_BINS,
+        "map": "isotonic, fitted on calibrate", "labels": "provisional",
+    }, indent=2), encoding="utf-8")
 
-    report = f"""# D6: Calibration diagnostics
+    lines = ["| Score | ECE | Brier |", "|---|--:|--:|"]
+    lines += [f"| {r.score} | {r.ece:.4f} | {r.brier:.4f} |" for r in metrics.itertuples()]
+    (OUT / "D6_report.md").write_text("\n\n".join([
+        "# D6: calibration of the cascade score",
+        f"Isotonic maps fitted on {len(calibrate):,} calibrate rows, measured on "
+        f"{len(evaluate):,} eval rows.",
+        "\n".join(lines),
+        "The last row predicts the average hallucination rate for every answer. A score is only "
+        "informative if its Brier score is clearly below that row, however small its ECE is.",
+        "Labels are provisional NLI labels, so this is calibration against those labels.",
+    ]) + "\n", encoding="utf-8")
 
-## Results
-
-- Evaluated component: B8 Gradient Boosting probability output
-- Validation rows: {len(y)}
-- Provisional positive-label fraction: {y.mean():.4f}
-- Expected calibration error (10 equal-width bins): {ece:.6f}
-- Brier score: {brier:.6f}
-- Log loss: {ll:.6f}
-
-## Interpretation and limitation
-
-The reliability diagram and metrics describe the saved B8 validation probabilities.
-They do **not** establish calibration of the complete two-stage cascade.
-
-The available cascade `per_answer.parquet` contains final binary decisions,
-Stage-1 routing decisions, and detector scores. It does not contain a calibrated
-probability for the final cascade decision. Fitting a calibrator on the same
-evaluation rows would leak evaluation labels and produce an invalid estimate.
-
-The labels are provisional NLI-derived labels, not verified ground truth.
-A genuine cascade-level D6 requires out-of-sample final-cascade scores or
-probabilities on a separate calibration partition and a separate evaluation
-partition.
-"""
-    (OUT / "D6_report.md").write_text(report, encoding="utf-8")
-
-    print("D6 completed.")
-    print(f"Rows: {len(y)}")
-    print(f"ECE (10 bins): {ece:.6f}")
-    print(f"Brier score: {brier:.6f}")
-    print(f"Log loss: {ll:.6f}")
-    print(f"Outputs: {OUT}")
-    print("NOTE: This is B8-only calibration, not final-cascade calibration.")
+    print(metrics.round(4).to_string(index=False))
+    print(f"[SUCCESS] D6 written to {OUT}")
 
 
 if __name__ == "__main__":

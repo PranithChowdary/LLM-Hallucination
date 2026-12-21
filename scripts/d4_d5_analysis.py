@@ -46,7 +46,7 @@ RISK_TABLE_KS = (0.10, 0.25, 0.50, 0.75)
 
 
 # ----------------------------------------------------------------------------
-# Loading / validation (unchanged except optional precision handling in D4)
+# Loading / validation
 # ----------------------------------------------------------------------------
 
 def _require_columns(frame: pd.DataFrame, columns: set[str], path: Path) -> None:
@@ -107,7 +107,7 @@ def load_pareto_data(summary_path: Path = SUMMARY_PATH) -> pd.DataFrame:
         frame["recall"].to_numpy(dtype=float),
     )
 
-    # NEW: if the summary also stores precision, give it its own frontier so
+    # If the summary also stores precision, give it its own frontier so
     # the figure can show a second quality axis (recall alone is fixed by the
     # 90%/95% targets and so says little).
     if "precision" in frame.columns:
@@ -142,7 +142,7 @@ def _load_primary_cascade(
             "hallucinated",
             "b8_gradient_boosting",
             "selfcheck_nli",
-            "stage1_decision",
+            "cascade_score",
             "stage2_called",
             "cascade_flagged",
         },
@@ -161,65 +161,34 @@ def _load_primary_cascade(
     if len(targets) != 1:
         raise ValueError("D1-D3 report must have exactly one 90% target result")
     thresholds = targets[0].get("cascade_thresholds", {})
-    if not {"b8", "selfcheck_nli"}.issubset(thresholds):
-        raise ValueError("D1-D3 report is missing the 90% cascade thresholds")
+    if not {"lam", "b8", "selfcheck_nli"}.issubset(thresholds):
+        raise ValueError(
+            "D1-D3 report has no conformal cascade thresholds; "
+            "rerun scripts/run_cascade_d1_d3.py"
+        )
 
-    b8_threshold = float(thresholds["b8"])
-    selfcheck_threshold = float(thresholds["selfcheck_nli"])
-    if (
-        not np.isfinite([b8_threshold, selfcheck_threshold]).all()
-        or b8_threshold <= 0
-        or selfcheck_threshold <= 0
-    ):
-        raise ValueError("Cascade thresholds must be finite and positive")
+    score = frame["cascade_score"].to_numpy(dtype=float)
+    if not np.isfinite(score).all():
+        raise ValueError("D1-D3 cascade scores must be finite")
 
-    b8 = frame["b8_gradient_boosting"].to_numpy(dtype=float)
-    selfcheck = frame["selfcheck_nli"].to_numpy(dtype=float)
-    if not np.isfinite(b8).all() or not np.isfinite(selfcheck).all():
-        raise ValueError("D1-D3 evaluation scores must be finite")
-
-    stage1_flag = b8 >= b8_threshold
-    stage2_called = frame["stage2_called"].astype(bool).to_numpy()
-    if not np.array_equal(stage2_called, ~stage1_flag):
-        raise ValueError("Saved D1 routing decisions do not match report thresholds")
-    expected_stage1_decision = np.where(
-        stage1_flag,
-        "flag_immediately",
-        "escalate_to_selfcheck_nli",
-    )
-    if not np.array_equal(
-        frame["stage1_decision"].astype(str).to_numpy(),
-        expected_stage1_decision,
-    ):
-        raise ValueError("Saved D1 stage-1 decisions do not match report thresholds")
-    cascade_flag = stage1_flag | (
-        ~stage1_flag & (selfcheck >= selfcheck_threshold)
-    )
-    if not np.array_equal(
-        cascade_flag, frame["cascade_flagged"].astype(bool).to_numpy()
-    ):
+    # One number describes the router, so it must reproduce the saved flags;
+    # the raw stage-1 threshold must reproduce the saved escalations.
+    flagged = frame["cascade_flagged"].astype(bool).to_numpy()
+    if not np.array_equal(score >= float(thresholds["lam"]), flagged):
         raise ValueError("Saved D1 cascade decisions do not match report thresholds")
-
-    frame = frame.copy()
-    # Cascade has no native continuous score. Threshold-normalised index:
-    # >= 1  <=>  the cascade flags the answer (verified just below).
-    frame["cascade_risk_index"] = np.where(
-        stage2_called,
-        selfcheck / selfcheck_threshold,
-        b8 / b8_threshold,
-    )
-    if not np.array_equal(frame["cascade_risk_index"].to_numpy() >= 1.0, cascade_flag):
-        raise ValueError("Threshold-normalized cascade risk does not reproduce D1 flags")
+    escalated = frame["b8_gradient_boosting"].to_numpy(dtype=float) >= float(thresholds["b8"])
+    if not np.array_equal(escalated, frame["stage2_called"].astype(bool).to_numpy()):
+        raise ValueError("Saved D1 routing decisions do not match report thresholds")
 
     reported_eval = targets[0].get("evaluation", {}).get(
         "cascade_B8_then_SelfCheck", {}
     )
     observed_recall = float(
-        np.mean(cascade_flag[frame["hallucinated"].to_numpy(dtype=int) == 1])
+        np.mean(flagged[frame["hallucinated"].to_numpy(dtype=int) == 1])
     )
     if (
         len(frame) != reported_eval.get("n")
-        or int(stage2_called.sum()) != reported_eval.get("stage2_calls")
+        or int(escalated.sum()) != reported_eval.get("stage2_calls")
         or not np.isclose(observed_recall, reported_eval.get("recall", np.nan))
     ):
         raise ValueError(
@@ -227,8 +196,8 @@ def _load_primary_cascade(
         )
 
     return frame, {
-        "b8_threshold": b8_threshold,
-        "selfcheck_nli_threshold": selfcheck_threshold,
+        "b8_threshold": float(thresholds["b8"]),
+        "selfcheck_nli_threshold": float(thresholds["selfcheck_nli"]),
     }
 
 
@@ -242,7 +211,7 @@ def calculate_risk_coverage(frame: pd.DataFrame) -> pd.DataFrame:
     curves = {
         B8_METHOD: frame["b8_gradient_boosting"].to_numpy(dtype=float),
         SELFCHECK_METHOD: frame["selfcheck_nli"].to_numpy(dtype=float),
-        CASCADE_METHOD: frame["cascade_risk_index"].to_numpy(dtype=float),
+        CASCADE_METHOD: frame["cascade_score"].to_numpy(dtype=float),
     }
 
     rows = []
@@ -501,8 +470,8 @@ def plot_risk_coverage(
     ax.legend(loc="lower left", fontsize=8)
     fig.text(0.5, 0.005,
              f"Curves hidden where fewer than {MIN_KEPT_FOR_PLOT} answers remain "
-             "(noise). Cascade curve ranks by threshold-normalised score; the star is "
-             "its actual decision.",
+             "(noise). Each point on the cascade curve is the router at another threshold; "
+             "the star is its 90%-recall decision.",
              ha="center", fontsize=7, color="#555555")
     fig.tight_layout(rect=(0, 0.03, 1, 1))
     plots.save(fig, output_path)
