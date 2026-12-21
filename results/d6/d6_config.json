@@ -1,0 +1,7 @@
+{
+  "n_calibrate": 6367,
+  "n_eval": 6366,
+  "bins": 10,
+  "map": "isotonic, fitted on calibrate",
+  "labels": "provisional"
+}

@@ -1,0 +1,9 @@
+disagreement,subset,answers,hallucinated,frac_hallucinated
+b8_flags_selfcheck_safe,dialogue,84,82,0.9761904761904762
+b8_flags_selfcheck_safe,qa,48,20,0.4166666666666667
+b8_flags_selfcheck_safe,summarization,149,114,0.7651006711409396
+b8_flags_selfcheck_safe,truthfulqa,19,17,0.8947368421052632
+b8_safe_selfcheck_flags,dialogue,19,19,1.0
+b8_safe_selfcheck_flags,qa,161,101,0.6273291925465838
+b8_safe_selfcheck_flags,summarization,179,128,0.7150837988826816
+b8_safe_selfcheck_flags,truthfulqa,10,10,1.0
