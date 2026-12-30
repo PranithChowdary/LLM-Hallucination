@@ -214,3 +214,13 @@ The judge (`src/signals/judge.py`) replaces the NLI labels only after a check by
 ```bash
 b3=$(sbatch --parsable slurm/b3.sh) && sbatch --dependency=afterok:$b3 --kill-on-invalid-dep=yes slurm/relabel_rerun.sh
 ```
+
+## E4: a second answering model
+
+Everything for the second model goes to `data/e4/<name>/` and `results/e4/<name>/`, so
+Qwen's data is never touched. Both models use the judge labels.
+
+1. On the login node: `python scripts/download_signal_models.py`
+2. Qwen with the judge labels, from saved scores (minutes): `sbatch slurm/e4_baseline.sh`
+3. Quick check of the new model: `sbatch --export=ALL,LIMIT=200 slurm/e4.sh`
+4. Full run, resumable: `sbatch slurm/e4.sh`, then read `results/e4/E4_report.md`

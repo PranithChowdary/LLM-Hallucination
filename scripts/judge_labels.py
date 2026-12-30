@@ -8,9 +8,11 @@ installed it.
 Run from the repository root, on a GPU:
     python scripts/judge_labels.py
     python scripts/judge_labels.py --limit 200    # quick check, saved separately
+    python scripts/judge_labels.py --answers data/e4/<name>/answers.parquet   # E4
 
-Output: data/processed/judge_labels.parquet
-Resumable: finished answers are kept in data/judge_shards/.
+Output: data/processed/judge_labels.parquet, or judge_labels.parquet next to
+the file given with --answers.
+Resumable: finished answers are kept in judge_shards/.
 """
 
 from __future__ import annotations
@@ -50,6 +52,8 @@ ANSWERS_PER_SHARD = 1024
 def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("--judge-model", type=Path, default=DEFAULT_JUDGE)
+    parser.add_argument("--answers", type=Path, default=None,
+                        help="Another model's answers (default: the A2 main answers)")
     parser.add_argument("--limit", type=int, default=None)
     return parser.parse_args()
 
@@ -84,13 +88,19 @@ def main():
         raise FileNotFoundError(
             f"{args.judge_model} not found. On the login node: python scripts/download_signal_models.py")
 
-    answers = pd.read_parquet(MAIN_ANSWERS_PATH, columns=["uid", "subset", "generated_answer"])
+    source = args.answers or MAIN_ANSWERS_PATH
+    output = args.answers.with_name(OUTPUT.name) if args.answers else OUTPUT
+    if args.limit is not None:
+        output = output.with_name("judge_labels_test.parquet")
+    shards = (args.answers.parent if args.answers else DATA_DIR) / "judge_shards"
+
+    answers = pd.read_parquet(source, columns=["uid", "subset", "generated_answer"])
     answers["uid"] = answers["uid"].astype(str)
     answers = take_limit(answers.sort_values("uid", kind="stable"), args.limit)
     prompts = load_prompts()
 
     # One folder per judge and label version, so a change never mixes results.
-    writer = ShardWriter(DATA_DIR / "judge_shards" / f"{args.judge_model.name}_{LABEL_METHOD}")
+    writer = ShardWriter(shards / f"{args.judge_model.name}_{LABEL_METHOD}")
     todo = answers[~answers["uid"].isin(writer.done_uids())]
     print(f"[INFO] Answers: {len(answers):,}   still to judge: {len(todo):,}")
     if len(todo):
@@ -101,7 +111,6 @@ def main():
 
     labels = writer.read_all()
     labels = labels[labels["uid"].isin(set(answers["uid"]))].sort_values("uid", kind="stable")
-    output = OUTPUT if args.limit is None else OUTPUT.with_name("judge_labels_test.parquet")
     output.parent.mkdir(parents=True, exist_ok=True)
     labels.to_parquet(output, index=False)
 

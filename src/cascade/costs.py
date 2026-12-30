@@ -4,9 +4,10 @@ D2 - what each answer costs under a routing decision.
 The main unit is extra LLM generations: 15 samples for every answer that
 reaches SelfCheck-NLI. Tokens and GPU seconds are reported next to it.
 
-Tokens are counted from the saved samples. GPU seconds are not timed per
-answer: they are averages from this project's own batched runs on one RTX PRO
-6000 (sources below), so read them as relative costs, not as latency.
+Tokens are counted from the saved samples. GPU seconds are batch times shared
+over the answers in a batch, on one RTX PRO 6000, so read them as relative
+costs, not as latency. E4 measures them per batch; for Qwen they were not
+recorded, so the averages of its own runs are used (sources below).
 """
 
 from __future__ import annotations
@@ -34,12 +35,13 @@ def stage2_seconds(subsets) -> np.ndarray:
     return SAMPLES_PER_CALL / speed + SELFCHECK_NLI_SECONDS
 
 
-def routing_cost(stage2_called, subsets, sample_tokens, uses_stage1: bool) -> dict:
-    """Total cost over a set of answers. ``sample_tokens`` is per answer, all 15 samples."""
+def routing_cost(stage2_called, sample_tokens, stage1_seconds, stage2_seconds,
+                 uses_stage1: bool) -> dict:
+    """Total cost over a set of answers. Tokens and seconds are per answer, all 15 samples."""
     called = np.asarray(stage2_called, dtype=bool)
-    seconds = stage2_seconds(subsets)
+    seconds = np.asarray(stage2_seconds, dtype=float)
     always_on = float(seconds.sum())
-    used = float(seconds[called].sum()) + (STAGE1_SECONDS * len(called) if uses_stage1 else 0.0)
+    used = float(seconds[called].sum()) + (float(np.sum(stage1_seconds)) if uses_stage1 else 0.0)
     calls = int(called.sum())
     return {
         "stage2_calls": calls,

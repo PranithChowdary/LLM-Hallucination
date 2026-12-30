@@ -419,7 +419,7 @@ def label_method(path: Path = LABELS_PATH) -> str:
     return ", ".join(sorted(pd.read_parquet(path, columns=["label_method"])["label_method"].unique()))
 
 
-def label_note(path: Path = LABELS_PATH) -> str:
+def label_note(method: str | None = None) -> str:
     """The caveat every report prints about the labels it used."""
-    return (f"Labels are automatic (`{label_method(path)}`), not verified ground truth. "
+    return (f"Labels are automatic (`{method or label_method()}`), not verified ground truth. "
             "`results/labels/label_check.md` compares them with hand labels, once that check is done.")

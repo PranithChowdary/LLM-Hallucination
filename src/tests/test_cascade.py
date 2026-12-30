@@ -99,18 +99,18 @@ def test_router_rejects_bad_input():
 
 
 def test_routing_cost_counts_only_escalated_answers():
-    subsets = ["qa", "qa", "summarization"]
-    cost = routing_cost([True, False, True], subsets, [100, 200, 300], uses_stage1=True)
+    seconds = stage2_seconds(["qa", "qa", "summarization"])
+    cost = routing_cost([True, False, True], [100, 200, 300], [STAGE1_SECONDS] * 3, seconds,
+                        uses_stage1=True)
     assert cost["stage2_calls"] == 2
     assert cost["extra_llm_generations"] == 2 * SAMPLES_PER_CALL
     assert cost["extra_tokens"] == 400
-    seconds = stage2_seconds(subsets)
     assert seconds[2] > seconds[0]
     assert cost["gpu_seconds"] == pytest.approx(seconds[0] + seconds[2] + 3 * STAGE1_SECONDS)
     assert cost["generation_reduction_vs_always_on"] == pytest.approx(1 / 3)
 
 
 def test_always_on_stage_2_saves_nothing():
-    cost = routing_cost([True, True], ["qa", "qa"], [1, 1], uses_stage1=False)
+    cost = routing_cost([True, True], [1, 1], [0.1, 0.1], [2.0, 3.0], uses_stage1=False)
     assert cost["generation_reduction_vs_always_on"] == 0.0
     assert cost["gpu_seconds_reduction_vs_always_on"] == pytest.approx(0.0)

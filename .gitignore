@@ -46,6 +46,10 @@ data/b5/states/
 data/b9/shards/
 data/extra15_shards/
 data/judge_shards/
+data/e4/*/shards/
+data/e4/*/judge_shards/
+data/e4/*/samples.parquet
+data/e4/*-test/
 data/processed/judge_labels_test.parquet
 data/summarization_regen/
 data/pre_regen/

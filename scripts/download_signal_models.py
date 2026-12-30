@@ -24,9 +24,11 @@ MODELS = {
     "deberta-v2-xlarge-mnli": "microsoft/deberta-v2-xlarge-mnli",  # B4 clustering, labels
     "roberta-large": "FacebookAI/roberta-large",                 # B3 SelfCheck-BERTScore
     "phi-4": "microsoft/phi-4",                                  # label judge (29 GB)
+    "Mistral-7B-Instruct-v0.3": "mistralai/Mistral-7B-Instruct-v0.3",  # E4 answering model (14.5 GB)
 }
 
-NON_TORCH = ["*.h5", "*.msgpack", "*.ot", "*.onnx", "onnx/*", "tf_model*", "flax_model*", "rust_model*", "coreml/*"]
+# consolidated*: Mistral repos hold the same weights twice.
+NON_TORCH = ["consolidated*", "*.h5", "*.msgpack", "*.ot", "*.onnx", "onnx/*", "tf_model*", "flax_model*", "rust_model*", "coreml/*"]
 
 
 def ignore_patterns(repo_id: str) -> list[str]:

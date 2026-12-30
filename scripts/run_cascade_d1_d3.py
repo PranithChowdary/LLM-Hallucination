@@ -32,6 +32,8 @@ Results depend on the current labels (src/signals/labels.py or judge.py).
 Run from the repository root:
     python scripts/run_cascade_d1_d3.py
     python scripts/run_cascade_d1_d3.py --trials 4   # quick check
+    python scripts/run_cascade_d1_d3.py --frame data/e4/<name>/frame.parquet \
+        --output-dir results/e4/<name>               # another answering model (E4)
 """
 
 from __future__ import annotations
@@ -58,10 +60,21 @@ from scripts.run_calibration import (  # noqa: E402
 )
 from src.calibration.conformal import calibrate_recall_threshold  # noqa: E402
 from src.calibration.splits import make_splits  # noqa: E402
-from src.cascade.costs import SAMPLES_PER_CALL, routing_cost  # noqa: E402
+from src.cascade.costs import (  # noqa: E402
+    SAMPLES_PER_CALL,
+    STAGE1_SECONDS,
+    routing_cost,
+    stage2_seconds,
+)
 from src.cascade.router import CascadeRouter, Route  # noqa: E402
 from src.eval.coverage import summarize_trials  # noqa: E402
-from src.signals.common import DATA_DIR, git_commit_sha, label_method, label_note  # noqa: E402
+from src.signals.common import (  # noqa: E402
+    CALIBRATION_PATH,
+    DATA_DIR,
+    git_commit_sha,
+    label_method,
+    label_note,
+)
 
 
 STAGE1, STAGE2 = "b8_gradient_boosting", "selfcheck_nli"
@@ -83,6 +96,8 @@ def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("--trials", type=int, default=200, help="Repeated splits for D3")
     parser.add_argument("--jobs", type=int, default=1, help="Splits to run in parallel")
+    parser.add_argument("--frame", type=Path, default=None,
+                        help="Scores and labels from e4_second_model.py (default: Qwen's own)")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "results" / "cascade")
     return parser.parse_args()
 
@@ -98,19 +113,36 @@ def sample_tokens() -> pd.DataFrame:
     return b4[["uid", "sample_tokens"]]
 
 
-def load_groups() -> tuple[pd.DataFrame, list[str], dict]:
+def load_qwen_frame() -> tuple[pd.DataFrame, list[str], str]:
     frame, features = load_frame()
     if STAGE2 not in frame:
         raise FileNotFoundError("SelfCheck-NLI scores are missing: run slurm/b3.sh first.")
     frame = frame.merge(sample_tokens(), on="uid", how="left", validate="one_to_one")
     if frame["sample_tokens"].isna().any():
         raise ValueError("Some labelled answers have no sample token counts in data/b4.")
+    frame["stage1_seconds"] = STAGE1_SECONDS
+    frame["stage2_seconds"] = stage2_seconds(frame["subset"])
+    return frame, features, label_method()
+
+
+def load_e4_frame(path: Path) -> tuple[pd.DataFrame, list[str], str]:
+    frame = pd.read_parquet(path)
+    labels = ", ".join(sorted(frame["label_method"].unique()))
+    frame = frame[frame["hallucinated"].notna()].copy()
+    frame["hallucinated"] = frame["hallucinated"].astype(int)
+    keys = pd.read_parquet(CALIBRATION_PATH, columns=["uid", "norm_key"])
+    features = [c for c in frame.columns if c.startswith(("b1_", "ling_"))]
+    return frame.merge(keys, on="uid", validate="one_to_one"), features, labels
+
+
+def load_groups(path: Path | None) -> tuple[pd.DataFrame, list[str], dict, str]:
+    frame, features, labels = load_qwen_frame() if path is None else load_e4_frame(path)
 
     # The near-duplicate search runs once; every split reuses its groups.
     grouped, info = make_splits(frame, FRACTIONS, seed=SEED)
     keep = ["uid", "subset", "hallucinated", "group_id", STAGE2, "logprob_neg_mean",
-            "sample_tokens"]
-    return grouped[keep + features], features, info
+            "sample_tokens", "stage1_seconds", "stage2_seconds"]
+    return grouped[keep + features], features, info, labels
 
 
 def out_of_fold_scores(train: pd.DataFrame, features: list[str]) -> np.ndarray:
@@ -184,7 +216,8 @@ def measure(ev: pd.DataFrame, route: Route, uses_stage1: bool) -> dict:
         "missed_by_stage1": int((route.certified & y).sum()),
         "missed_by_stage2": int((accepted & ~route.certified & y).sum()),
     }
-    cost = routing_cost(route.stage2_called, ev["subset"], ev["sample_tokens"], uses_stage1)
+    cost = routing_cost(route.stage2_called, ev["sample_tokens"], ev["stage1_seconds"],
+                        ev["stage2_seconds"], uses_stage1)
     out.update(cost)
     out["generations_per_answer"] = cost["extra_llm_generations"] / n
     out["tokens_per_answer"] = cost["extra_tokens"] / n
@@ -250,7 +283,7 @@ def markdown(frame: pd.DataFrame, columns: dict[str, tuple[str, str]]) -> str:
 
 
 def write_report(path: Path, table: pd.DataFrame, sweep: pd.DataFrame, subsets: pd.DataFrame,
-                 trials: int):
+                 trials: int, labels: str):
     main_columns = {
         "target_recall": ("Target", ".0%"), "system": ("System", ""),
         "mean_recall": ("Recall", ".3f"), "sd_recall": ("SD", ".3f"),
@@ -292,9 +325,9 @@ def write_report(path: Path, table: pd.DataFrame, sweep: pd.DataFrame, subsets: 
         "## Method and limits",
         "- The guarantee covers the final decision of the cascade: mean recall over calibration "
         "draws is at least the target. It is not a guarantee for each split or each subset.\n"
-        "- Generations are the main cost unit. GPU seconds are averages from this project's own "
-        "batched runs, not measured per answer, and do not include the main answer.\n"
-        f"- {label_note()}\n"
+        "- Generations are the main cost unit. GPU seconds are batch times shared over the "
+        "answers in a batch, and do not include the main answer.\n"
+        f"- {label_note(labels)}\n"
         "- Everything is on the calibration split. The test split has no generated answers yet.",
     ]) + "\n", encoding="utf-8")
 
@@ -309,7 +342,7 @@ def main():
     out = args.output_dir
     out.mkdir(parents=True, exist_ok=True)
 
-    grouped, features, split_info = load_groups()
+    grouped, features, split_info, labels = load_groups(args.frame)
     print(f"[INFO] Labelled answers: {len(grouped):,}")
 
     # The seed-42 split: single-run numbers and the per-answer files.
@@ -341,7 +374,7 @@ def main():
         "stage1_share": STAGE1_SHARE,
         "samples_per_stage2_call": SAMPLES_PER_CALL,
         "git_commit_sha": git_commit_sha(),
-        "labels": label_method(),
+        "labels": labels,
         "split": split_info,
         "targets": [{
             "target_recall": target,
@@ -375,7 +408,7 @@ def main():
     table.to_csv(out / "trials_summary.csv", index=False)
     sweep.to_csv(out / "share_sweep.csv", index=False)
     subsets.to_csv(out / "per_subset.csv", index=False)
-    write_report(out / "D1_D3_report.md", table, sweep, subsets, args.trials)
+    write_report(out / "D1_D3_report.md", table, sweep, subsets, args.trials, labels)
 
     print(table[["target_recall", "system", "mean_recall", "sd_recall", "mean_flag_rate",
                  "mean_accepted_hallucination_rate", "generations_per_answer",
